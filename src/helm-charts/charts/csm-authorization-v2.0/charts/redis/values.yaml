@@ -1,0 +1,19 @@
+name: redis-csm
+redisPassword:
+# Optional legacy Redis Commander HTTP username; not used by active clients.
+redisUsername:
+redisSecretProviderClass:
+  secretProviderClassName:
+  redisSecretName:
+  redisPasswordKey:
+  # Optional legacy Redis Commander username key.
+  redisUsernameKey:
+  conjur:
+    passwordPath:
+    # Optional legacy Redis Commander username path.
+    usernamePath:
+sentinel: sentinel
+replicas: 5
+images:
+  redis:
+    image: redis:8.12.0-alpine

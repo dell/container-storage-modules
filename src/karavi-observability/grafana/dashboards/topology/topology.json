@@ -1,0 +1,200 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": 1,
+  "links": [],
+  "panels": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "PBFA97CFB590B2093"
+      },
+      "description": "Topology provides Kubernetes administrators with the topology data related to containerized storage that is provisioned by a CSI (Container Storage Interface) Driver for Dell storage products.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 80
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "countRows": false,
+          "enablePagination": true,
+          "fields": "",
+          "reducer": [
+            "sum"
+          ],
+          "show": false
+        },
+        "showHeader": true
+      },
+      "pluginVersion": "11.5.2",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "PBFA97CFB590B2093"
+          },
+          "disableTextWrap": false,
+          "editorMode": "builder",
+          "exemplar": false,
+          "expr": "karavi_topology_metrics",
+          "format": "table",
+          "fullMetaSearch": false,
+          "includeNullMetadata": true,
+          "instant": true,
+          "legendFormat": "__auto",
+          "range": false,
+          "refId": "A",
+          "useBackend": false
+        }
+      ],
+      "title": "CSM Topology",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "PlotWithMean": true,
+              "Time": true,
+              "Value": true,
+              "__name__": true,
+              "exported_job": true,
+              "instance": true,
+              "job": true
+            },
+            "includeByName": {},
+            "indexByName": {
+              "CreatedTime": 6,
+              "Driver": 11,
+              "Namespace": 0,
+              "PersistentVolume": 2,
+              "PersistentVolumeClaim": 1,
+              "PersistentVolumeStatus": 5,
+              "PlotWithMean": 12,
+              "Protocol": 7,
+              "ProvisionedSize": 4,
+              "StorageClass": 3,
+              "StorageSystem": 8,
+              "StorageSystemVolumeName": 9,
+              "Time": 0,
+              "Value": 17,
+              "__name__": 13,
+              "exported_job": 14,
+              "instance": 15,
+              "job": 16
+            },
+            "renameByName": {
+              "CreatedTime": "Created",
+              "Driver": "CSI Driver",
+              "Namespace": "Namespace",
+              "PersistentVolume": "Persistent Volume",
+              "PersistentVolumeClaim": "Persistent Volume Claim",
+              "PersistentVolumeStatus": "Status",
+              "Protocol": "Protocol",
+              "ProvisionedSize": "Provisioned Size",
+              "StorageClass": "Storage Class",
+              "StorageSystem": "Storage System",
+              "StorageSystemVolumeName": "Storage System Volume Name"
+            }
+          },
+          "transformations": [
+            {
+              "id": "sortBy",
+              "options": {
+                "fields": {},
+                "sort": [
+                  {
+                    "desc": true,
+                    "field": "Created"
+                  }
+                ]
+              }
+            },
+            {
+              "options": {
+                "aggregations": [
+                  {
+                    "field": "PersistentVolumeStatus",
+                    "id": "keep-released",
+                    "type": "lastNotNull"
+                  }
+                ],
+                "fields": {
+                  "PersistentVolume": "PersistentVolume"
+                }
+              },
+              "type": "groupBy"
+            }
+          ]
+        }
+      ],
+      "type": "table"
+    }
+  ],
+  "preload": false,
+  "refresh": "",
+  "schemaVersion": 40,
+  "tags": [],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "CSM Topology Dashboard",
+  "uid": "ees6830hbn9q8e11",
+  "version": 5,
+  "weekStart": ""
+}

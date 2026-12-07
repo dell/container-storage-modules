@@ -1,0 +1,29 @@
+apiVersion: storage.dell.com/v1
+kind: ContainerStorageModule
+metadata:
+  name: powermax
+  namespace: ${E2E_NS_POWERMAX}
+spec:
+  version: ${CSM_VERSION_LATEST}
+  driver:
+    csiDriverType: "powermax"
+    common:
+      envs:
+        - name: X_CSI_MANAGED_ARRAYS
+          value: "REPLACE_ARRAYS"
+        - name: X_CSI_POWERMAX_PORTGROUPS
+          value: "REPLACE_PORTGROUPS"
+        - name: X_CSI_TRANSPORT_PROTOCOL
+          value: "REPLACE_PROTOCOL"
+    forceRemoveDriver: true
+    replicas: 1
+  modules:
+    - name: authorization
+      enabled: true
+      components:
+        - name: karavi-authorization-proxy
+          envs:
+            - name: "PROXY_HOST"
+              value: "${AUTHORIZATION_HOST}"
+            - name: "SKIP_CERTIFICATE_VALIDATION"
+              value: "true"

@@ -1,0 +1,21 @@
+# yamllint disable-file
+# This file is not valid YAML because it is a Helm template
+{{- if eq (include "workloadType" .) "pod" -}}
+{{- $root := . -}}
+{{- range $i, $e := untilStep 0 (int .Values.podmonTest.ndevices) 1 }}
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: "pdev{{$i}}"
+  namespace: "{{ required "Must set namespace" $root.Values.podmonTest.namespace }}"
+spec:
+  accessModes:
+  - ReadWriteOnce
+  volumeMode: Block
+  resources:
+    requests:
+      storage: 8Gi
+  storageClassName: "{{ required "Must set storage class name" $root.Values.podmonTest.storageClassName }}"
+---
+{{end}}
+{{- end -}}

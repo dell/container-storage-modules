@@ -1,0 +1,9 @@
+c.out
+
+# editor and IDE paraphernalia
+.idea
+*.swp
+*.swo
+*~
+
+vendor/

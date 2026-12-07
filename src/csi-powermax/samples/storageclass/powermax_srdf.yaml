@@ -1,0 +1,154 @@
+# Copyright © 2020-2025 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#      http://www.apache.org/licenses/LICENSE-2.0
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+---
+# This is a sample manifest for utilizing the replication feature
+# Set storage.dell.com/isReplicationEnabled to true to enable replication
+# PVCs created using this storage class will be scheduled to any node
+# If you want to use Topologies, add the allowedTopologies params
+
+# Change instances of <SYMID> to the Local Symmetrix ID of the PowerMax array
+# Changes instances of <RemoteSYMID> to Remote Symmetrix ID of PowerMax array
+# In case you installed the driver with a custom name, then replace
+# all instances of "csi-powermax.dellemc.com" with the custom provisioner name
+
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: powermax-srdf
+parameters:
+  #######################
+  # k8s/driver attributes
+  #######################
+  # "csi.storage.k8s.io/fstype" is used to set the filesystem type which will be used to format the new volume
+  # Allowed values:
+  #   "ext4" - EXT4 File system
+  #   "xfs"  - XFS File system
+  # Optional: true
+  # Default value: None if defaultFsType is not mentioned in values.yaml
+  # Else defaultFsType value mentioned in values.yaml
+  # will be used as default value
+  csi.storage.k8s.io/fstype: xfs
+  # Optional XFS format version: "v4" or "v5".
+  # Omit this parameter to use the default XFS V5 behavior.
+  # xfsFormatVersion: "v5"
+  # Name of SRP on the PowerMax array that should be used for provisioning
+  # If not provided, the values specified in the secret will be used
+  # Optional: false
+  # Examples: "DEFAULT_SRP" , "SRP_1"
+  SRP: <SRP Name>
+  # Name of SRP on the remote array that should be used for provisioning
+  # Optional: false
+  # Examples: "DEFAULT_SRP" , "SRP_1"
+  replication.storage.dell.com/RemoteSRP: <Remote SRP Name>
+  # ID of the array that is used for provisioning. Must quote SYMID.
+  # If not provided and availability zones are used then the value specified in the
+  # secret will be used
+  # Optional: false
+  # Example: "000000000001"
+  SYMID: <SYMID>
+  # Serial ID of the remote array that is used for replication
+  # Optional: false
+  # Example: "000000000001"
+  replication.storage.dell.com/RemoteSYMID: <RemoteSYMID>
+  # Name of Service Level on PowerMax array that should be used for provisioning
+  # If not provided, the values specified in the secret will be used
+  # Optional: true, Default value: Optimized
+  # Examples: "Diamond" , "Bronze"
+  ServiceLevel: <Service Level>
+  # Following params are for HostLimits, set them only if you want to set IOLimits
+  # If not provided, the values specified in the secret will be used
+  # HostLimitName uniquely identifies given set of limits on a storage class
+  # This is used in naming storage group, max of 3 letters
+  # Optional: true
+  # Example: "HL1", "HL2"
+  # HostLimitName: "HL1"
+  # The MBs per Second Host IO limit for the storage class
+  # Optional: true, Default: ""
+  # Examples: "100", "200", NOLIMIT
+  # HostIOLimitMBSec: ""
+  # The IOs per Second Host IO limit for the storage class
+  # Optional: true, Default: ""
+  # Examples: "100", "200", NOLIMIT
+  # HostIOLimitIOSec: ""
+  # distribution of the Host IO limits for the storage class
+  # Optional: true, Default: ""
+  # Allowed values: Never","Always" or "OnFailure" only
+  # DynamicDistribution: ""
+  ########################
+  # CSM module attributes
+  # ######################
+  # Set this to true to enable replication
+  # Allowed values:
+  #   "true" - replication is enabled
+  #   "false" - replication is disabled
+  # Optional: true, Default value: "false"
+  replication.storage.dell.com/isReplicationEnabled: "true"
+  # Service Level on remote PowerMax array
+  # that should be used for replicated volume
+  # Optional: true, Default value: Optimized
+  # Examples: "Diamond" , "Bronze"
+  replication.storage.dell.com/RemoteServiceLevel: <Remote Service Level>
+  # SRDF mode of the replication
+  # Allowed values:
+  #   "ASYNC" - Asynchronous mode
+  #   "SYNC"  - Synchronous mode
+  #   "METRO"  - Metro mode
+  # Optional: true, Default value: "SYNC"
+  replication.storage.dell.com/RdfMode: <RdfMode>
+  # Configure Bias for Metro mode
+  # Set this to true if you want Metro with Bias
+  # Set this to false if you want Metro with witness
+  # Allowed values:
+  #   "true" - Metro with Bias
+  #   "false" - Metro with Witness
+  # Optional: true, Default value: "false"
+  replication.storage.dell.com/Bias: "false"
+  # Local SRDF group which protects using Mode mentioned above
+  # Optional: true
+  # For Auto SRDF group creation, it is optional
+  # Examples: "100", "200"
+  replication.storage.dell.com/RdfGroup: <RdfGroup>
+  # Remote SRDF Group which is bound with Local SRDF group
+  # Optional: true
+  # For Auto SRDF group creation, it is optional
+  # Examples: "100", "200"
+  replication.storage.dell.com/RemoteRDFGroup: <RemoteRDFGroup>
+  # Storage class name on remote cluster to create remote PV
+  # Optional: false
+  # Examples: "powermax-srdf", "powermax-replication"
+  replication.storage.dell.com/remoteStorageClassName: <RemoteStorageClassName>
+  # ClusterID to which resources will get replicated
+  # Optional: false
+  # Examples: "remotecluster", "remotenode"
+  replication.storage.dell.com/remoteClusterID: <RemoteClusterID>
+# If using custom driver name, change the following to point to the custom name
+# Optional: true, Default value: csi-powermax.dellemc.com
+# Examples: "csi-driver-powermax", "csi-powermax.dellemc.com"
+provisioner: csi-powermax.dellemc.com
+# Configure what happens to a Persistent Volume when the PVC
+# it is bound to is to be deleted
+# Allowed values:
+#   Delete: the underlying persistent volume will be deleted along with the PVC.
+#   Retain: the underlying persistent volume remain.
+# Optional: true, Default value: None
+reclaimPolicy: Delete
+# volumeBindingMode- controls when volume binding
+# and dynamic provisioning should occur.
+# Allowed values:
+#   Immediate- indicates that volume binding and dynamic provisioning
+#              occurs once the PersistentVolumeClaim is created
+#   WaitForFirstConsumer- will delay the binding and provisioning of a PV
+#              until a Pod using the PersistentVolumeClaim is created
+# Default value: None
+volumeBindingMode: Immediate

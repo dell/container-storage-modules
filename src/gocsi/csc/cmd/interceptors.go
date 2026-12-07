@@ -1,0 +1,96 @@
+/*
+ *
+ * Copyright © 2021-2024 Dell Inc. or its subsidiaries. All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package cmd
+
+import (
+	log "github.com/dell/container-storage-modules/src/csmlog"
+	"google.golang.org/grpc"
+
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/logging"
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/requestid"
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/specvalidator"
+	"github.com/dell/container-storage-modules/src/gocsi/utils/middleware"
+)
+
+func getClientInterceptorsDialOpt() grpc.DialOption {
+	var iceptors []grpc.UnaryClientInterceptor
+
+	// Configure logging.
+	if root.withReqLogging || root.withRepLogging {
+
+		// Automatically enable request ID injection if logging
+		// is enabled.
+		iceptors = append(iceptors,
+			requestid.NewClientRequestIDInjector())
+		log.Debug("enabled request ID injector")
+
+		var (
+			loggingOpts []logging.Option
+			w           = newLogger(log.Infof)
+		)
+
+		if root.withReqLogging {
+			loggingOpts = append(loggingOpts, logging.WithRequestLogging(w))
+			log.Debug("enabled request logging")
+		}
+		if root.withRepLogging {
+			loggingOpts = append(loggingOpts, logging.WithResponseLogging(w))
+			log.Debug("enabled response logging")
+		}
+		iceptors = append(iceptors,
+			logging.NewClientLogger(loggingOpts...))
+	}
+
+	// Configure the spec validator.
+	root.withSpecValidator = root.withSpecValidator ||
+		root.withRequiresCreds ||
+		root.withRequiresVolContext ||
+		root.withRequiresPubContext
+	if root.withSpecValidator {
+		var specOpts []specvalidator.Option
+		if root.withRequiresCreds {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresControllerCreateVolumeSecrets(),
+				specvalidator.WithRequiresControllerDeleteVolumeSecrets(),
+				specvalidator.WithRequiresControllerPublishVolumeSecrets(),
+				specvalidator.WithRequiresControllerUnpublishVolumeSecrets(),
+				specvalidator.WithRequiresNodeStageVolumeSecrets(),
+				specvalidator.WithRequiresNodePublishVolumeSecrets())
+			log.Debug("enabled spec validator opt: requires creds")
+		}
+		if root.withRequiresVolContext {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresVolumeContext())
+			log.Debug("enabled spec validator opt: requires vol context")
+		}
+		if root.withRequiresPubContext {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresPublishContext())
+			log.Debug("enabled spec validator opt: requires pub context")
+		}
+		iceptors = append(iceptors,
+			specvalidator.NewClientSpecValidator(specOpts...))
+	}
+
+	if len(iceptors) > 0 {
+		return grpc.WithUnaryInterceptor(middleware.ChainUnaryClient(iceptors...))
+	}
+
+	return nil
+}

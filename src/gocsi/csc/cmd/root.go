@@ -1,0 +1,269 @@
+/*
+ *
+ * Copyright © 2021-2024 Dell Inc. or its subsidiaries. All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package cmd
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"text/template"
+	"time"
+
+	log "github.com/dell/container-storage-modules/src/csmlog"
+	utils "github.com/dell/container-storage-modules/src/gocsi/utils/csi"
+	"github.com/spf13/cobra"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+)
+
+var debug, _ = strconv.ParseBool(os.Getenv("X_CSI_DEBUG"))
+
+var root struct {
+	ctx     context.Context
+	client  *grpc.ClientConn
+	tpl     *template.Template
+	secrets map[string]string
+
+	genMarkdown bool
+	logLevel    logLevelArg
+	format      string
+	endpoint    string
+	insecure    bool
+	timeout     time.Duration
+	metadata    mapOfStringArg
+
+	withReqLogging bool
+	withRepLogging bool
+
+	withSpecValidator      bool
+	withRequiresCreds      bool
+	withRequiresVolContext bool
+	withRequiresPubContext bool
+}
+
+var getStdout = func() io.Writer {
+	return os.Stdout
+}
+
+// RootCmd represents the base command when called without any subcommands
+var RootCmd = &cobra.Command{
+	Use:   "csc",
+	Short: "a command line container storage interface (CSI) client",
+	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
+		// Enable debug level logging and request and response logging
+		// if the environment variable that controls deubg mode is set
+		// to a truthy value.
+		if debug {
+			/* #nosec G104 */
+			root.logLevel.Set(log.DebugLevel.String())
+			root.withReqLogging = true
+			root.withReqLogging = true
+		}
+
+		// Set the log level.
+		lvl, _ := root.logLevel.Val()
+		log.SetLevel(lvl)
+
+		if debug {
+			log.Warn("debug mode enabled")
+		}
+
+		root.ctx = context.Background()
+		log.Debug("assigned the root context")
+
+		// Initialize the template if necessary.
+		if root.format == "" {
+			switch cmd.Name() {
+			case listVolumesCmd.Name():
+				if listVolumes.paging {
+					root.format = volumeInfoFormat
+				} else {
+					root.format = listVolumesFormat
+				}
+			case listSnapshotsCmd.Name():
+				if listSnapshots.paging {
+					root.format = snapshotInfoFormat
+				} else {
+					root.format = listSnapshotsFormat
+				}
+			case createSnapshotCmd.Name():
+				root.format = snapshotInfoFormat
+			case createVolumeCmd.Name():
+				root.format = volumeInfoFormat
+			case pluginInfoCmd.Name():
+				root.format = pluginInfoFormat
+			case pluginCapsCmd.Name():
+				root.format = pluginCapsFormat
+			case probeCmd.Name():
+				root.format = probeFormat
+			case nodeGetVolumeStatsCmd.Name():
+				root.format = statsFormat
+			case nodeGetInfoCmd.Name():
+				root.format = nodeInfoFormat
+			}
+		}
+		if root.format != "" {
+			tpl, err := template.New("t").Funcs(template.FuncMap{
+				"isa": func(o interface{}, t string) bool {
+					return fmt.Sprintf("%T", o) == t
+				},
+			}).Parse(root.format)
+			if err != nil {
+				return err
+			}
+			root.tpl = tpl
+		}
+
+		// Parse the credentials if they exist.
+		root.secrets = utils.ParseMap(os.Getenv("X_CSI_SECRETS"))
+
+		// Create the gRPC client connection.
+		opts := []grpc.DialOption{
+			grpc.WithContextDialer(
+				func(_ context.Context, addr string) (net.Conn, error) {
+					proto, addr, err := utils.ParseProtoAddr(root.endpoint)
+					log.WithFields(log.Fields{
+						"proto":   proto,
+						"addr":    addr,
+						"timeout": root.timeout,
+					}).Debug("parsed endpoint info")
+					if err != nil {
+						return nil, err
+					}
+					return net.DialTimeout(proto, addr, root.timeout)
+				}),
+		}
+
+		// Disable TLS if specified.
+		if root.insecure {
+			opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		}
+
+		// Add interceptors to the client if any are configured.
+		if o := getClientInterceptorsDialOpt(); o != nil {
+			opts = append(opts, o)
+		}
+
+		client, err := grpc.NewClient(root.endpoint, opts...)
+		if err != nil {
+			return err
+		}
+		root.client = client
+
+		return nil
+	},
+}
+
+// Execute adds all child commands to the root command and sets flags appropriately.
+// This is called by main.main(). It only needs to happen once to the rootCmd.
+func Execute() {
+	if err := RootCmd.Execute(); err != nil {
+		exitCode := 1
+		if stat, ok := status.FromError(err); ok {
+			exitCode = int(stat.Code())
+			fmt.Fprintln(os.Stderr, stat.Message())
+		} else {
+			fmt.Fprintf(os.Stderr, "%v\n", err)
+		}
+		fmt.Fprintf(os.Stderr, "\nPlease use -h,--help for more information\n")
+		os.Exit(exitCode)
+	}
+}
+
+func init() {
+	setHelpAndUsage(RootCmd)
+
+	flagLogLevel(
+		RootCmd.PersistentFlags(),
+		&root.logLevel,
+		"warn")
+
+	flagEndpoint(
+		RootCmd.PersistentFlags(),
+		&root.endpoint,
+		os.Getenv("CSI_ENDPOINT"))
+
+	flagTimeout(
+		RootCmd.PersistentFlags(),
+		&root.timeout,
+		"1m")
+
+	flagWithRequestLogging(
+		RootCmd.PersistentFlags(),
+		&root.withReqLogging,
+		"false")
+
+	flagWithResponseLogging(
+		RootCmd.PersistentFlags(),
+		&root.withRepLogging,
+		"false")
+
+	flagWithSpecValidation(
+		RootCmd.PersistentFlags(),
+		&root.withSpecValidator,
+		"false")
+
+	RootCmd.PersistentFlags().BoolVarP(
+		&root.insecure,
+		"insecure",
+		"i",
+		true,
+		`Disables transport security for the client via the gRPC dial option
+        WithInsecure (https://goo.gl/Y95SfW)`)
+
+	RootCmd.PersistentFlags().VarP(
+		&root.metadata,
+		"metadata",
+		"m",
+		`Sets one or more key/value pairs to use as gRPC metadata sent with all
+        RPCs. gRPC metadata is similar to HTTP headers. For example:
+
+            --metadata key1=val1 --m key2=val2,key3=val3
+
+            -m key1=val1,key2=val2 --metadata key3=val3
+
+        Read more on gRPC metadata at https://goo.gl/iTci67`)
+}
+
+type logger struct {
+	f func(msg string, args ...interface{})
+	w io.Writer
+}
+
+func newLogger(f func(msg string, args ...interface{})) *logger {
+	l := &logger{f: f}
+	r, w := io.Pipe()
+	l.w = w
+	go func() {
+		scan := bufio.NewScanner(r)
+		for scan.Scan() {
+			f(scan.Text())
+		}
+	}()
+	return l
+}
+
+func (l *logger) Write(data []byte) (int, error) {
+	return l.w.Write(data)
+}
