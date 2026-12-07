@@ -1,0 +1,54 @@
+# Copyright © 2020-2025 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#      http://www.apache.org/licenses/LICENSE-2.0
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# allowedConnections contains a list of (node, array and protocol) info for user allowed configuration
+# For any given storage array ID and protocol on a Node, topology keys will be created for just those pair and
+# every other configuration is ignored
+# Please refer to the doc website about a detailed explanation of each configuration parameter
+# and the various possible inputs
+#
+# Note: For multi-array zone support with capacity-based selection, it is recommended
+# to use topology labels in the secret instead of this static configuration.
+allowedConnections:
+  # nodeName: Name of the node on which user wants to apply given rules
+  # Allowed values:
+  # nodeName - name of a specific node
+  # * -  all the nodes
+  # Examples: "node1", "*"
+  - nodeName: "node1"
+    # rules is a list of 'StorageArrayID:TransportProtocol' pair. ':' is required between both value
+    # Allowed values:
+    # StorageArrayID:
+    #   - SymmetrixID : for specific storage array
+    #   - "*" :- for all the arrays connected to the node
+    # TransportProtocol:
+    #   - FC : Fibre Channel protocol
+    #   - ISCSI : iSCSI protocol
+    #   - "*" - for all the possible Transport Protocol
+    # Examples: "000000000001:FC", "000000000002:*", "*:FC", "*:*"
+    rules:
+      - "000000000001:FC"
+      - "000000000002:FC"
+  - nodeName: "*"
+    rules:
+      - "000000000002:FC"
+# deniedConnections contains a list of (node, array and protocol) info for denied configurations by user
+# For any given storage array ID and protocol on a Node, topology keys will be created for every other configuration but
+# not these input pairs
+deniedConnections:
+  - nodeName: "node2"
+    rules:
+      - "000000000002:*"
+  - nodeName: "node3"
+    rules:
+      - "*:*"

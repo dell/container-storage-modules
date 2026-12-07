@@ -1,0 +1,111 @@
+# Copyright © 2020-2025 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#      http://www.apache.org/licenses/LICENSE-2.0
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+---
+# This is a sample manifest for utilizing the topology feature
+# PVCs created using this storage class will be scheduled
+# only on the nodes with FC access to the PowerMax
+
+# Change all instances of <SYMID> to the Symmetrix ID of the PowerMax array
+# In case you installed the driver with a custom name, then replace
+# all instances of "csi-powermax.dellemc.com" with the custom provisioner name
+
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: powermax-fc
+parameters:
+  # "csi.storage.k8s.io/fstype" is used to set the filesystem type which will be used to format the new volume
+  # Allowed values:
+  #   "ext4" - EXT4 File system
+  #   "xfs"  - XFS File system
+  # Optional: true
+  # Default value: None if defaultFsType is not mentioned in values.yaml
+  # Else defaultFsType value mentioned in values.yaml
+  # will be used as default value
+  csi.storage.k8s.io/fstype: xfs
+  # Optional XFS format version: "v4" or "v5".
+  # Omit this parameter to use the default XFS V5 behavior.
+  # xfsFormatVersion: "v5"
+  # Name of SRP on the PowerMax array that should be used for provisioning
+  # If not provided, the value specified in the secret will be used
+  # Optional: false
+  # Examples: "DEFAULT_SRP" , "SRP_1"
+  SRP: <SRP Name>
+  # ID of the array that is used for provisioning. Must quote SYMID.
+  # If not provided and availability zones are used then the value specified in the
+  # secret will be used
+  # Optional: false
+  # Example: "000000000001"
+  SYMID: <SYMID>
+  # Name of Service Level on PowerMax array that should be used for provisioning
+  # If not provided, the value specified in the secret will be used
+  # Optional: true, Default value: Optimized
+  # Examples: "Diamond" , "Bronze"
+  ServiceLevel: <Service Level>
+  # Following params are for HostLimits, set them only if you want to set IOLimits
+  # If not provided, the values specified in the secret will be used
+  # HostLimitName uniquely identifies given set of limits on a storage class
+  # This is used in naming storage group, max of 3 letters
+  # Optional: true
+  # Example: "HL1", "HL2"
+  # HostLimitName: "HL1"
+  # The MBs per Second Host IO limit for the storage class
+  # Optional: true, Default: ""
+  # Examples: "100", "200", NOLIMIT
+  # HostIOLimitMBSec: ""
+  # The IOs per Second Host IO limit for the storage class
+  # Optional: true, Default: ""
+  # Examples: "100", "200", NOLIMIT
+  # HostIOLimitIOSec: ""
+  # distribution of the Host IO limits for the storage class
+  # Optional: true, Default: ""
+  # Allowed values: Never","Always" or "OnFailure" only
+  # DynamicDistribution: ""
+# If using custom driver name, change the following to point to the custom name
+# Optional: true, Default value: csi-powermax.dellemc.com
+# Examples: "csi-driver-powermax", "csi-powermax.dellemc.com"
+provisioner: csi-powermax.dellemc.com
+# Configure what happens to a Persistent Volume when the PVC
+# it is bound to is to be deleted
+# Allowed values:
+#   Delete: the underlying persistent volume will be deleted along with the PVC.
+#   Retain: the underlying persistent volume remain.
+# Optional: true, Default value: None
+reclaimPolicy: Delete
+# volumeBindingMode- controls when volume binding
+# and dynamic provisioning should occur.
+# Allowed values:
+#   Immediate - indicates that volume binding and dynamic provisioning
+#              occurs once the PersistentVolumeClaim is created
+#   WaitForFirstConsumer- will delay binding and provisioning of a PV
+#              until a Pod using the PersistentVolumeClaim is created
+# Optional: true, Default value: None
+volumeBindingMode: WaitForFirstConsumer
+# Attribute to allow volume expansion
+# Allowed values:
+#   "true"  - Volume can be resized
+#   "false" - Volume cannot be resized
+# Optional: true, Default value: "true"
+allowVolumeExpansion: true
+# Restrict provisioning to specific topologies
+# Allowed values: map of key-value pairs
+# Optional: true, Default value: None
+allowedTopologies:
+  - matchLabelExpressions:
+      - key: csi-powermax.dellemc.com/<SYMID>
+        values:
+          - csi-powermax.dellemc.com
+      - key: csi-powermax.dellemc.com/<SYMID>.fc
+        values:
+          - csi-powermax.dellemc.com

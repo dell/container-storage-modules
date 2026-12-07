@@ -1,0 +1,2 @@
+github.com/dell/container-storage-modules/src/csi-powermax/csireverseproxy/v2
+github.com/dell/container-storage-modules/src/gopowermax/v2

@@ -1,0 +1,12 @@
+build/
+vendor/
+csm-common.mk
+c.out
+golangci.yaml
+go-code-tester
+cover.out
+coverage.*
+coverage.txt
+coverage_results.txt
+new_coverage.txt
+*.tar.gz

@@ -1,0 +1,39 @@
+# Copyright © 2020-2026 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#      http://www.apache.org/licenses/LICENSE-2.0
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+---
+# This minimal YAML represents a StorageClass which can be used with
+# PowerMax zones. Any missing parameters such as SYMID can be provided
+# in the secret for the array. Consult the CSM Documentation for more
+# details.
+
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: powermax-zone
+parameters:
+  csi.storage.k8s.io/fstype: xfs
+  # Optional XFS format version: "v4" or "v5".
+  # Omit this parameter to use the default XFS V5 behavior.
+  # xfsFormatVersion: "v5"
+provisioner: csi-powermax.dellemc.com
+reclaimPolicy: Delete
+# volumeBindingMode must be set to WaitForFirstConsumer for
+# volumes to be provisioned in the target zone.
+# When arrays are in different zones and SYMID is not set, the
+# external-provisioner must also run with --strict-topology (Helm:
+# controller.strictTopology=true, CSM Operator: X_CSI_STRICT_TOPOLOGY=true
+# in the controller envs). Otherwise the driver may select an array in a
+# zone other than the one the pod was scheduled to.
+volumeBindingMode: WaitForFirstConsumer
+allowVolumeExpansion: true

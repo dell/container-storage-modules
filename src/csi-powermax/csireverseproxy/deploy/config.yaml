@@ -1,0 +1,43 @@
+# Copyright © 2020-2025 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#      http://www.apache.org/licenses/LICENSE-2.0
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+port: 2222
+logLevel: debug
+logFormat: text
+config:
+  storageArrays:
+    - storageArrayId: "000000000001"
+      primaryURL: https://primary-1.unisphe.re:8443
+      backupURL: https://backup-1.unisphe.re:8443
+      proxyCredentialSecrets:
+        - primary-unisphere-secret-1
+        - backup-unisphere-secret-1
+    - storageArrayId: "000000000002"
+      primaryURL: https://primary-2.unisphe.re:8443
+      backupURL: https://backup-2.unisphe.re:8443
+      proxyCredentialSecrets:
+        - primary-unisphere-secret-2
+        - backup-unisphere-secret-2
+  managementServers:
+    - url: https://primary-1.unisphe.re:8443
+      arrayCredentialSecret: primary-unisphere-secret-1
+      skipCertificateValidation: true
+    - url: https://backup-1.unisphe.re:8443
+      arrayCredentialSecret: backup-unisphere-secret-1
+      skipCertificateValidation: false
+    - url: https://primary-2.unisphe.re:8443
+      arrayCredentialSecret: primary-unisphere-secret-2
+      skipCertificateValidation: true
+    - url: https://backup-2.unisphe.re:8443
+      arrayCredentialSecret: backup-unisphere-secret-2
+      skipCertificateValidation: false

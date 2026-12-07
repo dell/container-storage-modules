@@ -1,0 +1,260 @@
+/*
+ *
+ * Copyright © 2021-2024 Dell Inc. or its subsidiaries. All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package gocsi
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	log "github.com/dell/container-storage-modules/src/csmlog"
+	"google.golang.org/grpc"
+
+	csictx "github.com/dell/container-storage-modules/src/gocsi/context"
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/logging"
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/requestid"
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/serialvolume"
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/serialvolume/etcd"
+	"github.com/dell/container-storage-modules/src/gocsi/middleware/specvalidator"
+	"github.com/dell/container-storage-modules/src/gocsi/utils/rpcs"
+)
+
+func (sp *StoragePlugin) initInterceptors(ctx context.Context) {
+	sp.Interceptors = append(sp.Interceptors, sp.injectContext)
+	log.Debug("enabled context injector")
+
+	var (
+		withDisableLogVolCtx   = sp.getEnvBool(ctx, EnvVarLoggingDisableVolCtx)
+		withSerialVol          = sp.getEnvBool(ctx, EnvVarSerialVolAccess)
+		withSpec               = sp.getEnvBool(ctx, EnvVarSpecValidation)
+		withStgTgtPath         = sp.getEnvBool(ctx, EnvVarRequireStagingTargetPath)
+		withVolContext         = sp.getEnvBool(ctx, EnvVarRequireVolContext)
+		withPubContext         = sp.getEnvBool(ctx, EnvVarRequirePubContext)
+		withCreds              = sp.getEnvBool(ctx, EnvVarCreds)
+		withCredsNewVol        = sp.getEnvBool(ctx, EnvVarCredsCreateVol)
+		withCredsDelVol        = sp.getEnvBool(ctx, EnvVarCredsDeleteVol)
+		withCredsCtrlrPubVol   = sp.getEnvBool(ctx, EnvVarCredsCtrlrPubVol)
+		withCredsCtrlrUnpubVol = sp.getEnvBool(ctx, EnvVarCredsCtrlrUnpubVol)
+		withCredsNodeStgVol    = sp.getEnvBool(ctx, EnvVarCredsNodeStgVol)
+		withCredsNodePubVol    = sp.getEnvBool(ctx, EnvVarCredsNodePubVol)
+		withDisableFieldLen    = sp.getEnvBool(ctx, EnvVarDisableFieldLen)
+	)
+
+	// Enable all cred requirements if the general option is enabled.
+	if withCreds {
+		withCredsNewVol = true
+		withCredsDelVol = true
+		withCredsCtrlrPubVol = true
+		withCredsCtrlrUnpubVol = true
+		withCredsNodeStgVol = true
+		withCredsNodePubVol = true
+	}
+
+	// Initialize request & response validation to the global validaiton value.
+	var (
+		withSpecReq = withSpec
+		withSpecRep = withSpec
+	)
+	log.WithFields(log.Fields{"withSpec": withSpec}).Debug("init req & rep validation")
+
+	// If request validation is not enabled explicitly, check to see if it
+	// should be enabled implicitly.
+	if !withSpecReq {
+		withSpecReq = withCreds ||
+			withStgTgtPath ||
+			withVolContext ||
+			withPubContext
+		log.WithFields(log.Fields{"withSpecReq": withSpecReq}).Debug(
+			"init implicit req validation")
+	}
+
+	// Check to see if spec request or response validation are overridden.
+	if v, ok := csictx.LookupEnv(ctx, EnvVarSpecReqValidation); ok {
+		withSpecReq, _ = strconv.ParseBool(v)
+		log.WithFields(log.Fields{"withSpecReq": withSpecReq}).Debug("init req validation")
+	}
+	if v, ok := csictx.LookupEnv(ctx, EnvVarSpecRepValidation); ok {
+		withSpecRep, _ = strconv.ParseBool(v)
+		log.WithFields(log.Fields{"withSpecRep": withSpecRep}).Debug("init rep validation")
+	}
+
+	// Configure logging.
+	// Automatically enable request ID injection
+	sp.Interceptors = append(sp.Interceptors,
+		requestid.NewServerRequestIDInjector())
+	log.Debug("enabled request ID injector")
+
+	var (
+		loggingOpts []logging.Option
+		w           = newLogger(log.Infof)
+	)
+
+	if withDisableLogVolCtx {
+		loggingOpts = append(loggingOpts, logging.WithDisableLogVolumeContext())
+		log.Debug("disabled logging of VolumeContext field")
+	}
+
+	loggingOpts = append(loggingOpts, logging.WithRequestLogging(w))
+	log.Debug("enabled request logging")
+	loggingOpts = append(loggingOpts, logging.WithResponseLogging(w))
+	log.Debug("enabled response logging")
+
+	sp.Interceptors = append(sp.Interceptors,
+		logging.NewServerLogger(loggingOpts...))
+
+	if withSpecReq || withSpecRep {
+		var specOpts []specvalidator.Option
+
+		if withSpecReq {
+			specOpts = append(
+				specOpts,
+				specvalidator.WithRequestValidation())
+			log.Debug("enabled spec validator opt: request validation")
+		}
+		if withSpecRep {
+			specOpts = append(
+				specOpts,
+				specvalidator.WithResponseValidation())
+			log.Debug("enabled spec validator opt: response validation")
+		}
+		if withCredsNewVol {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresControllerCreateVolumeSecrets())
+			log.Debug("enabled spec validator opt: requires creds: " +
+				"CreateVolume")
+		}
+		if withCredsDelVol {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresControllerDeleteVolumeSecrets())
+			log.Debug("enabled spec validator opt: requires creds: " +
+				"DeleteVolume")
+		}
+		if withCredsCtrlrPubVol {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresControllerPublishVolumeSecrets())
+			log.Debug("enabled spec validator opt: requires creds: " +
+				"ControllerPublishVolume")
+		}
+		if withCredsCtrlrUnpubVol {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresControllerUnpublishVolumeSecrets())
+			log.Debug("enabled spec validator opt: requires creds: " +
+				"ControllerUnpublishVolume")
+		}
+		if withCredsNodeStgVol {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresNodeStageVolumeSecrets())
+			log.Debug("enabled spec validator opt: requires creds: " +
+				"NodeStageVolume")
+		}
+		if withCredsNodePubVol {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresNodePublishVolumeSecrets())
+			log.Debug("enabled spec validator opt: requires creds: " +
+				"NodePublishVolume")
+		}
+
+		if withStgTgtPath {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresStagingTargetPath())
+			log.Debug("enabled spec validator opt: " +
+				"requires starging target path")
+		}
+		if withVolContext {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresVolumeContext())
+			log.Debug("enabled spec validator opt: requires vol context")
+		}
+		if withPubContext {
+			specOpts = append(specOpts,
+				specvalidator.WithRequiresPublishContext())
+			log.Debug("enabled spec validator opt: requires pub context")
+		}
+		if withDisableFieldLen {
+			specOpts = append(specOpts,
+				specvalidator.WithDisableFieldLenCheck())
+			log.Debug("disabled spec validator opt: field length check")
+		}
+		sp.Interceptors = append(sp.Interceptors,
+			specvalidator.NewServerSpecValidator(specOpts...))
+	}
+
+	if _, ok := csictx.LookupEnv(ctx, EnvVarPluginInfo); ok {
+		log.Debug("enabled GetPluginInfo interceptor")
+		sp.Interceptors = append(sp.Interceptors, sp.getPluginInfo)
+	}
+
+	if withSerialVol {
+		var (
+			opts   []serialvolume.Option
+			fields = map[string]interface{}{}
+		)
+
+		// Get serial provider's timeout.
+		if v, _ := csictx.LookupEnv(
+			ctx, EnvVarSerialVolAccessTimeout); v != "" {
+			if t, err := time.ParseDuration(v); err == nil {
+				fields["serialVol.timeout"] = t
+				opts = append(opts, serialvolume.WithTimeout(t))
+			}
+		}
+
+		// Check for etcd
+		if csictx.Getenv(ctx, EnvVarSerialVolAccessEtcdEndpoints) != "" {
+			p, err := etcd.New(ctx, "", 0, nil)
+			if err != nil {
+				log.Fatalf("%v", err)
+			}
+			opts = append(opts, serialvolume.WithLockProvider(p))
+		}
+
+		sp.Interceptors = append(sp.Interceptors, serialvolume.New(opts...))
+		log.WithFields(log.Fields(fields)).Debug("enabled serial volume access")
+	}
+}
+
+func (sp *StoragePlugin) injectContext(
+	ctx context.Context,
+	req interface{},
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (interface{}, error) {
+	return handler(csictx.WithLookupEnv(ctx, sp.lookupEnv), req)
+}
+
+func (sp *StoragePlugin) getPluginInfo(
+	ctx context.Context,
+	req interface{},
+	info *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (interface{}, error) {
+	if sp.pluginInfo == nil || sp.pluginInfo.Name == "" {
+		return handler(ctx, req)
+	}
+
+	_, service, method, err := rpcs.ParseMethod(info.FullMethod)
+	if err != nil {
+		return nil, err
+	}
+	if service != "Identity" || method != "GetPluginInfo" {
+		return handler(ctx, req)
+	}
+
+	return sp.pluginInfo, nil
+}

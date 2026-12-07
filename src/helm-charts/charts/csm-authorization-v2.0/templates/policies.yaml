@@ -1,0 +1,13 @@
+# Roles referenced by the proxy-server policies as data.karavi.common.roles.
+# The role-service updates this ConfigMap; the proxy-server watches it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: common
+  namespace: {{ include "custom.namespace" . }}
+  # Kept so kube-mgmt in proxy-server pods from a previous version keeps the roles loaded
+  # while an upgrade rolls out. Nothing watches this label in the current version.
+  labels:
+    openpolicyagent.org/policy: rego
+data:
+  {{- (.Files.Glob "policies/common.rego").AsConfig | nindent 2 }}

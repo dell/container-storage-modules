@@ -1,0 +1,243 @@
+// Copyright © 2023-2025 Dell Inc. or its subsidiaries. All Rights Reserved.
+//
+// This software contains the intellectual property of Dell Inc.
+// or is licensed to Dell Inc. from third parties. Use of this software
+// and the intellectual property contained therein is expressly limited to the
+// terms and conditions of the License Agreement under which it is provided by or
+// on behalf of Dell Inc. or its subsidiaries.
+
+package steps
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/client-go/kubernetes"
+	"sigs.k8s.io/container-object-storage-interface/client/apis/objectstorage/v1alpha1"
+
+	gomega "github.com/onsi/gomega"
+	v1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	cosiapi "sigs.k8s.io/container-object-storage-interface/client/apis"
+)
+
+const (
+	// bucketInfo indicates name of data entry in secret, where the all information
+	// created by COSI driver is stored.
+	bucketInfo = "BucketInfo"
+
+	// testObjectKey is a key of an object that is put and deleted from bucket.
+	testObjectKey = "cosi-test.txt"
+
+	// testObjectData is a data of an object that is put and deleted from bucket.
+	testObjectData = "COSI test data 💀"
+)
+
+// CheckClusterAvailability Ensure that Kubernetes cluster is available.
+func CheckClusterAvailability(clientset *kubernetes.Clientset) {
+	value, err := clientset.ServerVersion()
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+	gomega.Expect(value).ToNot(gomega.BeNil())
+}
+
+// CreateNamespace Ensure that Kubernetes namespace is created.
+func CreateNamespace(ctx context.Context, clientset *kubernetes.Clientset, namespace string) {
+	_, err := clientset.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+	if errors.IsNotFound(err) {
+		namespaceObj := &v1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}
+		_, err := clientset.CoreV1().Namespaces().Create(ctx, namespaceObj, metav1.CreateOptions{})
+		gomega.Expect(err).ToNot(gomega.HaveOccurred())
+	} else {
+		gomega.Expect(err).ToNot(gomega.HaveOccurred())
+	}
+}
+
+// CheckSecret is used to check if secret exists.
+func CheckSecret(ctx context.Context, clientset *kubernetes.Clientset, inputSecret *v1.Secret) *v1.Secret {
+	var k8sSecret *v1.Secret
+
+	err := retry(ctx, attempts, sleep, func() error {
+		var err error
+
+		k8sSecret, err = clientset.CoreV1().Secrets(inputSecret.Namespace).Get(ctx, inputSecret.Name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+
+		return nil
+	})
+
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+	gomega.Expect(k8sSecret).NotTo(gomega.BeNil())
+	gomega.Expect(inputSecret.Name).To(gomega.Equal(k8sSecret.Name))
+	gomega.Expect(inputSecret.Namespace).To(gomega.Equal(k8sSecret.Namespace))
+	gomega.Expect(k8sSecret.Data).NotTo(gomega.Or(gomega.BeNil(), gomega.BeEmpty()))
+
+	for k, v := range k8sSecret.Data {
+		gomega.Expect(k).To(gomega.BeKeyOf(k8sSecret.Data))
+		gomega.Expect(len(v)).To(gomega.BeNumerically("<=", len(k8sSecret.Data[k])))
+
+		data := make(map[string]interface{})
+		err = json.Unmarshal(k8sSecret.Data[k], &data)
+		gomega.Expect(err).ToNot(gomega.HaveOccurred())
+		gomega.Expect(data).To(gomega.HaveKey("metadata"))
+		gomega.Expect(data).To(gomega.HaveKey("spec"))
+
+		metadata, typeAssertion := data["metadata"].(map[string]interface{})
+		gomega.Expect(typeAssertion).To(gomega.BeTrue())
+		gomega.Expect(metadata).To(gomega.HaveKey("name"))
+
+		spec, typeAssertion := data["spec"].(map[string]interface{})
+		gomega.Expect(typeAssertion).To(gomega.BeTrue())
+		gomega.Expect(spec).To(gomega.HaveKey("authenticationType"))
+		gomega.Expect(spec).To(gomega.HaveKey("bucketName"))
+		gomega.Expect(spec).To(gomega.HaveKey("protocols"))
+		gomega.Expect(spec).To(gomega.HaveKey("secretS3"))
+
+		s3Secret, typeAssertion := spec["secretS3"].(map[string]interface{})
+		gomega.Expect(typeAssertion).To(gomega.BeTrue())
+		gomega.Expect(s3Secret).To(gomega.HaveKey("accessKeyID"))
+		gomega.Expect(s3Secret).To(gomega.HaveKey("accessSecretKey"))
+	}
+
+	return k8sSecret
+}
+
+// CheckBucketClaimEvents Check BucketClaim events.
+func CheckBucketClaimEvents(ctx context.Context, clientset *kubernetes.Clientset, bucketClaim *v1alpha1.BucketClaim, expected *v1.Event) {
+	listOptions := metav1.ListOptions{}
+
+	listOptions.FieldSelector = fields.AndSelectors(
+		fields.OneTermEqualSelector("involvedObject.kind", bucketClaim.Kind),
+		fields.OneTermEqualSelector("involvedObject.name", bucketClaim.Name),
+		fields.OneTermEqualSelector("type", expected.Type),
+	).String()
+
+	eventList := &v1.EventList{
+		TypeMeta: metav1.TypeMeta{
+			Kind:       "EventList",
+			APIVersion: "v1",
+		},
+	}
+
+	for {
+		list, err := clientset.CoreV1().Events(bucketClaim.Namespace).List(ctx, listOptions)
+		gomega.Expect(err).ToNot(gomega.HaveOccurred())
+
+		eventList.Items = append(eventList.Items, list.Items...)
+
+		nextContinueToken, _ := meta.NewAccessor().Continue(list)
+		if len(nextContinueToken) == 0 {
+			break
+		}
+
+		listOptions.Continue = nextContinueToken
+	}
+
+	// check if there is event having required reason
+	gomega.Expect(eventList.Items).NotTo(gomega.BeEmpty())
+
+	found := false
+
+	for _, event := range eventList.Items {
+		if event.Reason == expected.Reason {
+			found = true
+			break
+		}
+	}
+
+	gomega.Expect(found).To(gomega.BeTrue())
+}
+
+// CheckBucketAccessFromSecret Check if Bucket can be accessed with data from specified secret.
+func CheckBucketAccessFromSecret(ctx context.Context, clientset *kubernetes.Clientset, validSecret *v1.Secret) {
+	secret, err := clientset.CoreV1().Secrets(validSecret.Namespace).Get(ctx, validSecret.Name, metav1.GetOptions{})
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+
+	var secretData cosiapi.BucketInfo
+
+	err = json.Unmarshal(secret.Data[bucketInfo], &secretData)
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+
+	accessKey := secretData.Spec.S3.AccessKeyID
+	secretKey := secretData.Spec.S3.AccessSecretKey
+	s3Endpoint := secretData.Spec.S3.Endpoint
+	bucketName := secretData.Spec.BucketName
+
+	x509Client := http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{
+			InsecureSkipVerify: true, // #nosec G402
+			CipherSuites:       getSecuredCipherSuites(),
+		},
+	}}
+
+	s3Config, err := config.LoadDefaultConfig(ctx,
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
+			accessKey, secretKey, "")),
+		config.WithHTTPClient(&x509Client),
+		config.WithBaseEndpoint(s3Endpoint),
+		config.WithRegion("us-east-1"),
+		config.WithRequestChecksumCalculation(aws.RequestChecksumCalculationWhenRequired),
+	)
+
+	s3Client := s3.NewFromConfig(s3Config)
+
+	_, err = s3Client.PutObject(ctx, &s3.PutObjectInput{
+		Body:   strings.NewReader(testObjectData),
+		Bucket: aws.String(bucketName),
+		Key:    aws.String(testObjectKey),
+	})
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+
+	_, err = s3Client.ListObjects(ctx, &s3.ListObjectsInput{
+		Bucket: aws.String(bucketName),
+	})
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+
+	_, err = s3Client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(bucketName),
+		Key:    aws.String(testObjectKey),
+	})
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+}
+
+// CheckErrors parses logs and counts occurrences of error messages.
+func CheckErrors(ctx context.Context, clientset *kubernetes.Clientset, pod, container, namespace string) {
+	req := clientset.CoreV1().Pods(namespace).GetLogs(pod, &v1.PodLogOptions{Container: container})
+
+	podLogs, err := req.Stream(ctx)
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+
+	defer podLogs.Close()
+
+	buf := new(bytes.Buffer)
+
+	_, err = io.Copy(buf, podLogs)
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+	gomega.Expect(buf.Bytes()).ToNot(gomega.BeEmpty())
+	gomega.Expect(buf.String()).To(gomega.SatisfyAll(
+		gomega.Not(gomega.ContainSubstring("\"level\":\"error\"")),
+		gomega.Not(gomega.ContainSubstring("Error"))))
+}
+
+func getSecuredCipherSuites() (suites []uint16) {
+	securedSuite := tls.CipherSuites()
+	for _, v := range securedSuite {
+		suites = append(suites, v.ID)
+	}
+
+	return suites
+}

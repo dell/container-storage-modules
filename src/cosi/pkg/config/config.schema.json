@@ -1,0 +1,142 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "title": "Dell COSI Driver Configuration Schema",
+  "description": "this file contains JSON schema for Dell COSI Driver Configuration file",
+  "type": "object",
+  "properties": {
+    "connections": {
+      "description": "List of connections to object storage platforms that can be used for object storage provisioning.",
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/configuration"
+      }
+    }
+  },
+  "definitions": {
+    "objectscale": {
+      "description": "Configuration specific to the ObjectScale platform",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Default, unique identifier for the single connection.",
+          "type": "string"
+        },
+        "credentials": {
+          "$ref": "#/definitions/credentials"
+        },
+        "mgmt-endpoint": {
+          "description": "Endpoint of the ObjectScale VDC Management Internal service",
+          "type": "string",
+          "format": "url",
+          "$comment": "format field is placed here only for documentation purposes"
+        },
+        "namespace": {
+          "description": "Namespace associated with the user/tenant that is allowed to access the bucket",
+          "$comment": "This is one of the most confusing things in ObjectScale - it is ID of account, not the namespace! We need to find a way to consistently name it and forward our feedback to the OBS team.",
+          "type": "string"
+        },
+        "region": {
+          "description": "Identity and Access Management (IAM) API specific field, points to the region in which object storage provider is installed",
+          "type": "string"
+        },
+        "emptyBucket": {
+          "description": "Indicates if the contents of the bucket should be emptied as part of the deletion process",
+          "type": "boolean",
+          "default": false
+        },
+        "protocols": {
+          "$ref": "#/definitions/protocols"
+        },
+        "tls": {
+          "$ref": "#/definitions/tls"
+        }
+      },
+      "required": [
+        "credentials",
+        "id",
+        "mgmt-endpoint",
+        "protocols",
+        "tls"
+      ]
+    },
+    "configuration": {
+      "description": "Configuration for single connection to object storage platform that is used for object storage provisioning",
+      "type": "object",
+      "properties": {
+        "objectscale": {
+          "$ref": "#/definitions/objectscale"
+        }
+      }
+    },
+    "credentials": {
+      "description": "Credentials used for authentication to object storage provider",
+      "type": "object",
+      "properties": {
+        "username": {
+          "description": "Username for object storage provider",
+          "type": "string"
+        },
+        "password": {
+          "description": "Password for object storage provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "username",
+        "password"
+      ]
+    },
+    "protocols": {
+      "description": "Protocols supported by the connection",
+      "type": "object",
+      "properties": {
+        "s3": {
+          "$ref": "#/definitions/s3"
+        }
+      }
+    },
+    "s3": {
+      "description": "S3 configuration",
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "description": "Endpoint of the ObjectStore S3 service",
+          "type": "string",
+          "format": "url",
+          "$comment": "format field is placed here only for documentation purposes"
+        }
+      },
+      "required": [
+        "endpoint"
+      ]
+    },
+    "tls": {
+      "description": "TLS configuration details",
+      "type": "object",
+      "properties": {
+        "insecure": {
+          "description": "Controls whether a client verifies the server's certificate chain and host name",
+          "type": "boolean"
+        },
+        "client-cert": {
+          "description": "Base64 encoded content of the clients's certificate file",
+          "type": "string",
+          "format": "byte"
+        },
+        "client-key": {
+          "description": "Base64 encoded content of the clients's key certificate file",
+          "type": "string",
+          "format": "byte"
+        },
+        "root-cas": {
+          "description": "Base64 encoded content of the root certificate authority file",
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "required": [
+        "insecure"
+      ]
+    }
+  }
+}

@@ -1,0 +1,3 @@
+domain: storage.dell.com
+repo: github.com/dell/container-storage-modules/src/csm-replication
+version: "2"

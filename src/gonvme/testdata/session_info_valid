@@ -1,0 +1,24 @@
+{
+  "HostNQN":"nqn.2014-08.org.nvmexpress:uuid:705f2142-696e-48ff-42df-310e5424dfd1",
+  "HostID":"705f2142-696e-48ff-42df-310e5424dfd1",
+  "Subsystems" : [
+    {
+      "Name" : "nvme-subsys0",
+      "NQN" : "nqn.1988-11.com.dell.mock:00:e6e2d5b871f1403E169D",
+      "Paths" : [
+        {
+          "Name" : "nvme0",
+          "Transport" : "tcp",
+          "Address" : "traddr=192.0.2.1,trsvcid=4420",
+          "State" : "live"
+        },
+        {
+          "Name" : "nvme1",
+          "Transport" : "tcp",
+          "Address" : "traddr=192.0.2.2,trsvcid=4420,src_addr=192.0.2.4",
+          "State" : "deleting"
+        }
+      ]
+    }
+  ]
+}

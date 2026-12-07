@@ -1,0 +1,10 @@
+## Generated latest-release samples included in the operator bundle ##
+resources:
+  - storage_csm_powerscale.yaml
+  - storage_csm_powerflex.yaml
+  - storage_csm_powerstore.yaml
+  - storage_csm_unity.yaml
+  - storage_csm_powermax.yaml
+  - storage_csm_cosi.yaml
+  - storage_csm_authorization_v2.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

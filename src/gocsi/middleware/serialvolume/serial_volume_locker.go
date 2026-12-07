@@ -1,0 +1,241 @@
+/*
+ *
+ * Copyright © 2021-2024 Dell Inc. or its subsidiaries. All Rights Reserved.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+package serialvolume
+
+import (
+	"context"
+	"io"
+	"time"
+
+	"github.com/container-storage-interface/spec/lib/go/csi"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	mwtypes "github.com/dell/container-storage-modules/src/gocsi/middleware/serialvolume/lockprovider"
+)
+
+const pending = "pending"
+
+// Option configures the interceptor.
+type Option func(*opts)
+
+type opts struct {
+	timeout time.Duration
+	locker  mwtypes.VolumeLockerProvider
+}
+
+// WithTimeout is an Option that sets the timeout used by the interceptor.
+func WithTimeout(t time.Duration) Option {
+	return func(o *opts) {
+		o.timeout = t
+	}
+}
+
+// WithLockProvider is an Option that sets the lock provider used by the
+// interceptor.
+func WithLockProvider(p mwtypes.VolumeLockerProvider) Option {
+	return func(o *opts) {
+		o.locker = p
+	}
+}
+
+// New returns a new server-side, gRPC interceptor
+// that provides serial access to volume resources across the following
+// RPCs:
+//
+//   - CreateVolume
+//   - DeleteVolume
+//   - ControllerPublishVolume
+//   - ControllerUnpublishVolume
+//   - NodePublishVolume
+//   - NodeUnpublishVolume
+func New(opts ...Option) grpc.UnaryServerInterceptor {
+	i := &interceptor{}
+
+	// Configure the interceptor's options.
+	for _, setOpt := range opts {
+		setOpt(&i.opts)
+	}
+
+	// If no lock provider is configured then set the default,
+	// in-memory provider.
+	if i.opts.locker == nil {
+		i.opts.locker = &defaultLockProvider{
+			volIDLocks:   map[string]*refCountedLock{},
+			volNameLocks: map[string]*refCountedLock{},
+		}
+	}
+
+	return i.handle
+}
+
+type interceptor struct {
+	opts opts
+}
+
+func (i *interceptor) handle(
+	ctx context.Context,
+	req interface{},
+	info *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (interface{}, error) {
+	switch treq := req.(type) {
+	case *csi.ControllerPublishVolumeRequest:
+		return i.controllerPublishVolume(ctx, treq, info, handler)
+	case *csi.ControllerUnpublishVolumeRequest:
+		return i.controllerUnpublishVolume(ctx, treq, info, handler)
+	case *csi.CreateVolumeRequest:
+		return i.createVolume(ctx, treq, info, handler)
+	case *csi.DeleteVolumeRequest:
+		return i.deleteVolume(ctx, treq, info, handler)
+	case *csi.NodePublishVolumeRequest:
+		return i.nodePublishVolume(ctx, treq, info, handler)
+	case *csi.NodeUnpublishVolumeRequest:
+		return i.nodeUnpublishVolume(ctx, treq, info, handler)
+	}
+
+	return handler(ctx, req)
+}
+
+func (i *interceptor) controllerPublishVolume(
+	ctx context.Context,
+	req *csi.ControllerPublishVolumeRequest,
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (res interface{}, resErr error) {
+	lock, err := i.opts.locker.GetLockWithID(ctx, req.VolumeId)
+	if err != nil {
+		return nil, err
+	}
+	if closer, ok := lock.(io.Closer); ok {
+		defer closer.Close()
+	}
+	if !lock.TryLock(i.opts.timeout) {
+		return nil, status.Error(codes.Aborted, pending)
+	}
+	defer lock.Unlock()
+
+	return handler(ctx, req)
+}
+
+func (i *interceptor) controllerUnpublishVolume(
+	ctx context.Context,
+	req *csi.ControllerUnpublishVolumeRequest,
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (res interface{}, resErr error) {
+	lock, err := i.opts.locker.GetLockWithID(ctx, req.VolumeId)
+	if err != nil {
+		return nil, err
+	}
+	if closer, ok := lock.(io.Closer); ok {
+		defer closer.Close()
+	}
+	if !lock.TryLock(i.opts.timeout) {
+		return nil, status.Error(codes.Aborted, pending)
+	}
+	defer lock.Unlock()
+
+	return handler(ctx, req)
+}
+
+func (i *interceptor) createVolume(
+	ctx context.Context,
+	req *csi.CreateVolumeRequest,
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (res interface{}, resErr error) {
+	lock, err := i.opts.locker.GetLockWithName(ctx, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	if closer, ok := lock.(io.Closer); ok {
+		defer closer.Close()
+	}
+	if !lock.TryLock(i.opts.timeout) {
+		return nil, status.Error(codes.Aborted, pending)
+	}
+	defer lock.Unlock()
+
+	return handler(ctx, req)
+}
+
+func (i *interceptor) deleteVolume(
+	ctx context.Context,
+	req *csi.DeleteVolumeRequest,
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (res interface{}, resErr error) {
+	lock, err := i.opts.locker.GetLockWithID(ctx, req.VolumeId)
+	if err != nil {
+		return nil, err
+	}
+	if closer, ok := lock.(io.Closer); ok {
+		defer closer.Close()
+	}
+	if !lock.TryLock(i.opts.timeout) {
+		return nil, status.Error(codes.Aborted, pending)
+	}
+	defer lock.Unlock()
+
+	return handler(ctx, req)
+}
+
+func (i *interceptor) nodePublishVolume(
+	ctx context.Context,
+	req *csi.NodePublishVolumeRequest,
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (res interface{}, resErr error) {
+	lock, err := i.opts.locker.GetLockWithID(ctx, req.VolumeId)
+	if err != nil {
+		return nil, err
+	}
+	if closer, ok := lock.(io.Closer); ok {
+		defer closer.Close()
+	}
+	if !lock.TryLock(i.opts.timeout) {
+		return nil, status.Error(codes.Aborted, pending)
+	}
+	defer lock.Unlock()
+
+	return handler(ctx, req)
+}
+
+func (i *interceptor) nodeUnpublishVolume(
+	ctx context.Context,
+	req *csi.NodeUnpublishVolumeRequest,
+	_ *grpc.UnaryServerInfo,
+	handler grpc.UnaryHandler,
+) (res interface{}, resErr error) {
+	lock, err := i.opts.locker.GetLockWithID(ctx, req.VolumeId)
+	if err != nil {
+		return nil, err
+	}
+	if closer, ok := lock.(io.Closer); ok {
+		defer closer.Close()
+	}
+	if !lock.TryLock(i.opts.timeout) {
+		return nil, status.Error(codes.Aborted, pending)
+	}
+	defer lock.Unlock()
+
+	return handler(ctx, req)
+}

@@ -1,0 +1,63 @@
+# yamllint disable-file
+# This file is not valid YAML because it is a Helm template
+
+# Copyright © 2020-2025 Dell Inc. or its subsidiaries. All Rights Reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#      http://www.apache.org/licenses/LICENSE-2.0
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  {{- if eq .TargetClusterID .SourceClusterID }}
+  name: {{ .Name }}-tgt
+  {{- else }}
+  name: {{ .Name }}
+  {{- end }}
+provisioner: csi-{{ .Driver }}.dellemc.com
+reclaimPolicy: {{ .ReclaimPolicy }}
+volumeBindingMode: Immediate
+{{- if .MountOptions }}
+mountOptions: {{ range $index, $value := .MountOptions }}
+  - {{ $value }} {{ end }}
+{{- end }}
+parameters:
+  {{ .ReplicationPrefix }}/isReplicationEnabled: "true"
+  {{ .ReplicationPrefix }}/remoteStorageClassName: {{ .Name }}
+  {{- if eq .TargetClusterID .SourceClusterID }}
+  {{ .ReplicationPrefix }}/remoteClusterID: self
+  {{- else }}
+  {{ .ReplicationPrefix }}/remoteClusterID: {{ .SourceClusterID }}
+  {{- end }}
+  {{ .ReplicationPrefix }}/rpo: {{ .Parameters.Rpo }}
+  {{ .ReplicationPrefix }}/ignoreNamespaces: "{{ .Parameters.IgnoreNamespaces }}"
+  {{ .ReplicationPrefix }}/volumeGroupPrefix: {{ .Parameters.VolumeGroupPrefix }}
+  {{ .ReplicationPrefix }}/remoteSystem: {{ .Parameters.ClusterName.Source }}
+  {{ .ReplicationPrefix }}/remoteRGRetentionPolicy: {{ .RemoteRetentionPolicy.RG }}
+  {{ .ReplicationPrefix }}/remotePVRetentionPolicy: {{ .RemoteRetentionPolicy.PV }}
+  {{ .ReplicationPrefix }}/remoteAccessZone: {{ .Parameters.AccessZone.Source }}
+  {{- if .Parameters.AzServiceIP.Source }}
+  {{ .ReplicationPrefix }}/remoteAzServiceIP: {{ .Parameters.AzServiceIP.Source }}
+  {{- end }}
+  {{- if .Parameters.AzNetwork.Source }}
+  {{ .ReplicationPrefix }}/remoteAzNetwork: {{ .Parameters.AzNetwork.Source }}
+  {{- end }}
+  {{ .ReplicationPrefix }}/remoteRootClientEnabled: "{{ .Parameters.RootClientEnabled.Source }}"
+  AccessZone: {{ .Parameters.AccessZone.Target }}
+  {{- if .Parameters.AzServiceIP.Target }}
+  AzServiceIP: {{ .Parameters.AzServiceIP.Target }}
+  {{- end }}
+  {{- if .Parameters.AzNetwork.Target }}
+  AzNetwork: {{ .Parameters.AzNetwork.Target }}
+  {{- end }}
+  IsiPath: {{ .Parameters.IsiPath}}
+  RootClientEnabled: "{{ .Parameters.RootClientEnabled.Target }}"
+  ClusterName: {{ .Parameters.ClusterName.Target }}
