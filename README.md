@@ -53,25 +53,6 @@ services under `src/`.
 |-----------|-------------|
 | [`csm-operator`](./src/csm-operator) | Kubernetes operator and CRDs for managing CSM |
 
-### Shared Go libraries
-
-| Component | Description |
-|-----------|-------------|
-| [`csm`](./src/csm) | Shared CSM types and utilities |
-| [`dell-csi-extensions`](./src/dell-csi-extensions) | CSI extension APIs for replication, migration, and pod monitoring |
-| [`gocsi`](./src/gocsi) | CSI gRPC server framework |
-| [`gobrick`](./src/gobrick) | Block device connection support for FC, iSCSI, and NVMe |
-| [`gofsutil`](./src/gofsutil) | Filesystem operations for mount, format, and resize |
-| [`goiscsi`](./src/goiscsi) | iSCSI initiator management |
-| [`gonvme`](./src/gonvme) | NVMe initiator management |
-| [`goscaleio`](./src/goscaleio) | PowerFlex REST API client |
-| [`gopowermax`](./src/gopowermax) | PowerMax REST API client |
-| [`gopowerscale`](./src/gopowerscale) | PowerScale REST API client |
-| [`gopowerstore`](./src/gopowerstore) | PowerStore REST API client |
-| [`gounity`](./src/gounity) | Unity REST API client |
-| [`goobjectscale`](./src/goobjectscale) | ObjectScale REST API client |
-| [`csmlog`](./src/csmlog) | Shared structured logging library |
-
 ## Getting started
 
 Before installing CSM, review the
